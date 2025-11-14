@@ -1,1 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>HCF & LCM Venn Game</title>
 
+<!-- confetti -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js" defer></script>
+
+<style>
+/* =============== THEME & RESET =============== */
+:root{
+  --bg:#f8fafc; --card:#ffffff; --muted:#e5e7eb; --ink:#0f172a;
+  --brand:#2563eb; --brand-strong:#1e40af; --good:#16a34a; --bad:#dc2626;
+  --ring:#c1d2ff; --shadow:0 6px 18px rgba(0,0,0,.12);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, 'Helvetica Neue', Arial, 'Noto Sans', 'Apple Color Emoji', 'Segoe UI Emoji';
+  color:var(--ink); background:var(--bg); overflow:hidden;
+}
+
+/* =============== APP CANVAS (auto-fit) =============== */
+#app{
+  width: 980px; /* design width */
+  padding: 20px 24px 24px;
+  margin: 0 auto;
+  transform-origin: top center; /* scaled at runtime to fit viewport */
+}
+h1{ font-size: clamp(1.4rem, 2.6vw, 2.2rem); text-align:center; font-weight: 800; letter-spacing:.2px;}
+
+/* HUD */
+.hud{
+  display:flex; align-items:center; justify-content:space-between;
+  gap:.75rem; margin: .6rem auto 0; max-width: 880px;
+}
+.pill{
+  display:inline-flex; align-items:center; gap:.55rem;
+  background:var(--card); border:1px solid var(--muted);
+  border-radius: 999px; padding:.45rem .8rem; box-shadow: var(--shadow);
+  font-weight:700; font-size:.95rem;
+}
+.hint{ opacity:.75; font-weight:500; }
+
+/* Problem row */
+#expr{
+  margin: .9rem auto 0;
+  background:var(--card); padding:.8rem 1.2rem; border-radius:.7rem;
+  box-shadow: var(--shadow); font-size: clamp(1.3rem, 2.2vw, 1.8rem);
+  text-align:center; white-space:nowrap; min-width:280px; max-width: fit-content;
+}
+
+/* Tokens */
+.token{ display:inline-block; padding:.28rem .6rem; margin:0 .18rem;
+  background:var(--muted); border-radius:.45rem; cursor:grab; user-select:none }
+.token:hover{ outline:2px solid var(--brand) }
+.token.used{ opacity:.35; cursor:default; pointer-events:none }
+
+/* Venn */
+.venn{
+  position:relative; width:760px; height:440px; margin: 1rem auto 0;
+}
+.circle{
+  position:absolute; width:330px; height:330px; border-radius:50%;
+  border:4px solid #000; background:rgba(0,0,0,.03);
+}
+.left { left:70px;  top:55px }
+.right{ left:250px; top:55px }
+.circle .token, .venn .token[data-zone="overlap"]{
+  position:absolute; left:0; top:0; border:2px solid var(--brand);
+  border-radius:9999px; padding:.3rem .8rem; background:#eff6ff;
+  transition: transform .28s cubic-bezier(.25,.8,.4,1); will-change: transform;
+}
+.token.common{ background:#fecaca !important; border-color:var(--bad) !important }
+
+/* Answer card */
+.answer-card{
+  margin: .9rem auto 0;
+  background:var(--card); border-radius:.8rem; box-shadow: var(--shadow);
+  padding: .95rem 1.2rem; display:flex; flex-wrap:wrap; align-items:center;
+  gap:.8rem; max-width:880px; justify-content:center;
+}
+.answer-card label{
+  display:flex; flex-direction:column; align-items:center;
+  font-weight:700; font-size:.95rem; gap:.25rem;
+}
+.answer-card input{
+  padding:.45rem .6rem; width:7.6rem; font-size:1.1rem; text-align:center;
+  border:2px solid var(--ring); border-radius:.6rem; background:#f5f8ff;
+}
+.answer-card input:focus{ outline:none; border-color:var(--brand); background:#fff }
+#feedback{ font-weight:800; min-width:130px; text-align:center }
+
+/* Buttons */
+.actions{
+  display:flex; gap:.6rem; justify-content:center; margin-top:.6rem;
+}
+button{ cursor:pointer; border:none; border-radius:.55rem; padding:.55rem 1.1rem; font-size:1rem; font-weight:700 }
+#checkBtn,#nextBtn,#skipBtn{ background:var(--brand); color:#fff }
+#checkBtn:disabled{ opacity:.45; cursor:not-allowed }
+#checkBtn:hover,#nextBtn:hover,#skipBtn:hover{ background:var(--brand-strong) }
+
+/* Error pulse */
+.bad{ animation: pulse .85s }
+@keyframes pulse{
+  0%{transform:scale(1)} 50%{transform:scale(1.025)} 100%{transform:scale(1)}
+}
+
+/* Overlay (setup) */
+.overlay{
+  position:fixed; inset:0; background:rgba(0,0,0,.55);
+  display:flex; align-items:center; justify-content:center;
+  visibility:hidden; opacity:0; transition:opacity .25s ease; z-index:9999
+}
+.overlay.show{ visibility:visible; opacity:1 }
+.dialog{
+  background:#fff; padding:24px 26px; border-radius:12px; text-align:center;
+  box-shadow: 0 14px 40px rgba(0,0,0,.28); width:min(92vw, 340px)
+}
+.dialog h2{ margin:0 0 .6rem; font-size:1.4rem; color:#003360 }
+.dialog .row{ display:grid; grid-template-columns:1fr 1fr; gap:.6rem }
+.dialog label{ display:block; margin:.7rem 0 .3rem; font-weight:700; text-align:left }
+.dialog select,.dialog input[type=number]{
+  width:100%; padding:.46rem .6rem; border:2px solid var(--brand);
+  border-radius:8px; font-size:1rem
+}
+.dialog button{ width:100%; margin-top:1rem; font-size:1.05rem }
+
+/* Accessibility helpers */
+.sr{ position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0 }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <h1>Drag prime factors into the Venn diagram, then enter HCF & LCM</h1>
+
+  <div class="hud" id="panel" role="group" aria-label="Game status">
+    <span class="pill" id="timeBox">Time 00:00</span>
+    <span class="hint">Tip: click a number to split it into prime factors.</span>
+    <span class="pill" id="scoreBox">Score 0</span>
+  </div>
+
+  <div id="expr" aria-live="polite"></div>
+
+  <div class="venn" id="venn" aria-label="Venn diagram for factors">
+    <div class="circle left"  id="left"  aria-label="Left set"></div>
+    <div class="circle right" id="right" aria-label="Right set"></div>
+  </div>
+
+  <div class="answer-card" id="card" role="group" aria-label="Answer inputs">
+    <label>HCF <input id="hcf" inputmode="numeric" placeholder="0" aria-label="Highest common factor"></label>
+    <label>LCM <input id="lcm" inputmode="numeric" placeholder="0" aria-label="Lowest common multiple"></label>
+    <div id="feedback" aria-live="polite"></div>
+  </div>
+
+  <div class="actions">
+    <button id="checkBtn" disabled>Check answer</button>
+    <button id="nextBtn" disabled>Next ▶</button>
+    <button id="skipBtn">Skip ↻</button>
+  </div>
+</main>
+
+<!-- setup overlay -->
+<div class="overlay show" id="setupOv" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <div class="dialog">
+    <h2 id="dlgTitle">Game setup</h2>
+
+    <label>Mode</label>
+    <select id="modeSel" aria-label="Game mode">
+      <option value="time">Timed</option>
+      <option value="target">Target score</option>
+    </select>
+
+    <div id="timeOpts">
+      <label>Time limit</label>
+      <select id="timeSel" aria-label="Time limit">
+        <option value="300">5 min</option>
+        <option value="600" selected>10 min</option>
+        <option value="900">15 min</option>
+        <option value="-1">No limit</option>
+      </select>
+    </div>
+
+    <div id="targetOpts" style="display:none;">
+      <label>Target correct answers</label>
+      <input id="targetInput" type="number" min="1" value="10" />
+    </div>
+
+    <div class="row" style="margin-top:.4rem">
+      <div>
+        <label>Min value</label>
+        <input id="minVal" type="number" min="4" max="398" value="10" />
+      </div>
+      <div>
+        <label>Max value</label>
+        <input id="maxVal" type="number" min="12" max="1000" value="400" />
+      </div>
+    </div>
+
+    <button id="beginBtn">Begin</button>
+  </div>
+</div>
+
+<script>
+/* =============== SHORTCUTS / STATE =============== */
+const $ = s => document.querySelector(s);
+const expr = $('#expr'), venn = $('#venn'), left = $('#left'), right = $('#right');
+const checkBtn = $('#checkBtn'), nextBtn = $('#nextBtn'), skipBtn = $('#skipBtn');
+const card = $('#card'), feedback = $('#feedback');
+const hcfInp = $('#hcf'), lcmInp = $('#lcm');
+const timeBox = $('#timeBox'), scoreBox = $('#scoreBox');
+
+let playing=false, timerId=null, limit=-1, secs=0, score=0, correctAns=null;
+let RANGE_MIN = 10, RANGE_MAX = 400;
+let SCALE = 1; // current fit-to-viewport scale
+
+/* =============== MATH HELPERS =============== */
+const rand = (a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+const gcd = (a,b)=>b?gcd(b,a%b):a;
+const lcm = (a,b)=>a/gcd(a,b)*b;
+const fmtTime = s=>`${String(s/60|0).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+
+/* prime factors (multiset) */
+function primes(n){
+  const out=[]; let d=2, m=n;
+  while(m>1){
+    while(m%d===0){ out.push(d); m/=d }
+    d++; if(d*d>m && m>1){ out.push(m); break }
+  }
+  return out;
+}
+const isPrime = n => n>1 && primes(n).length===1;
+const isComposite = n => n>3 && !isPrime(n);
+
+/* sample from array */
+const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+
+/* =============== TOKEN FACTORY =============== */
+let uid=0;
+function make({val,grp,zone='expr'}){
+  const el=document.createElement('span');
+  el.className='token';
+  el.textContent=val;
+  Object.assign(el.dataset,{val,grp,zone,uid:++uid});
+  el.draggable=true;
+
+  /* drag-start ghost */
+  el.addEventListener('dragstart',e=>{
+    for(const k of ['uid','val','grp','zone']) e.dataTransfer.setData(k,el.dataset[k]);
+    const r=el.getBoundingClientRect();
+    const ghost=el.cloneNode(true);
+    ghost.style.cssText=`position:fixed;left:${r.left}px;top:${r.top}px;opacity:.85;pointer-events:none;z-index:9999`;
+    document.body.appendChild(ghost); el._ghost=ghost;
+    e.dataTransfer.setDragImage(el,0,0);
+  });
+  el.addEventListener('dragend',()=>el._ghost&&el._ghost.remove());
+
+  /* split into primes with small scatter */
+  el.addEventListener('click',()=>{
+    const v=parseInt(el.dataset.val,10), pf=primes(v);
+    if(pf.length===1) return; // already prime
+    const parent=el.parentNode, after=el.nextSibling;
+    pf.forEach(pr=>{
+      const n=make({val:pr,grp:el.dataset.grp,zone:el.dataset.zone});
+      parent.insertBefore(n,after); scatter(el,n);
+    });
+    el.remove();
+  });
+  return el;
+}
+
+/* spiral scatter (keeps apparent distance constant under scaling) */
+function scatter(src,dst){
+  if(src.dataset.zone==='expr') return;
+  dst.style.left=src.style.left; dst.style.top=src.style.top; dst.style.transform=src.style.transform;
+  const R=25 / (SCALE||1); scatter.i=(scatter.i||0)+1;
+  const deg=(scatter.i*137.508)%360, rad=deg*Math.PI/180;
+  const dx=Math.round(R*Math.cos(rad)), dy=Math.round(R*Math.sin(rad));
+  dst.style.transform+=` translate(${dx}px,${dy}px)`;
+}
+
+/* place at (x,y) within parent, accounting for global SCALE */
+function place(el,x,y,par){
+  const b=par.getBoundingClientRect();
+  const dx=(x-b.left)/(SCALE||1), dy=(y-b.top)/(SCALE||1);
+  el.style.transition='none';
+  el.style.transform=`translate3d(${dx}px,${dy}px,0)`;
+  par.appendChild(el);
+  requestAnimationFrame(()=>el.style.transition='transform .28s cubic-bezier(.25,.8,.4,1)');
+}
+
+/* point in circle test */
+function inside(x,y,r){
+  const cx=r.left+r.width/2, cy=r.top+r.height/2, rad=r.width/2;
+  return (x-cx)**2 + (y-cy)**2 <= rad*rad;
+}
+
+/* =============== DRAG/DROP =============== */
+venn.addEventListener('dragover',e=>e.preventDefault());
+venn.addEventListener('drop',e=>{
+  e.preventDefault();
+  const {clientX:x,clientY:y}=e,
+        L=inside(x,y,left.getBoundingClientRect()),
+        R=inside(x,y,right.getBoundingClientRect());
+  if(!L&&!R) return;
+
+  const uid=e.dataTransfer.getData('uid'),
+        val=e.dataTransfer.getData('val'),
+        grp=e.dataTransfer.getData('grp'),
+        from=e.dataTransfer.getData('zone'),
+        drag=document.querySelector(`.token[data-uid="${uid}"]`);
+
+  if(from==='expr') drag.classList.add('used');
+
+  let zone, par;
+  if(L&&R){ zone='overlap'; par=venn; }
+  else if(L){ zone='left'; par=left; }
+  else { zone='right'; par=right; }
+
+  if(zone==='overlap'){
+    const mate=[...venn.querySelectorAll(`.token[data-zone="overlap"][data-val="${val}"]`)]
+               .find(t=>t.dataset.grp!==grp && !t.classList.contains('common'));
+    if(mate){
+      mate.remove(); if(from!=='expr') drag.remove();
+      const core=make({val,grp:'AB',zone:'overlap'}); core.classList.add('common');
+      place(core,x,y,venn); return;
+    }
+  }
+  const tgt=(from==='expr') ? make({val,grp,zone}) : drag;
+  tgt.dataset.zone=zone; place(tgt,x,y,par);
+});
+
+/* =============== FIT-TO-VIEWPORT (no scrolling) =============== */
+function fitToViewport(){
+  const app=$('#app');
+  const prev=app.style.transform;
+  app.style.transform='none'; // measure unscaled
+  const r=app.getBoundingClientRect();
+  const m=16; // margin
+  const sX=(window.innerWidth - m*2)/r.width;
+  const sY=(window.innerHeight - m*2)/r.height;
+  SCALE=Math.min(1, sX, sY);
+  app.style.transformOrigin='top center';
+  app.style.transform=`scale(${SCALE})`;
+}
+window.addEventListener('resize', ()=>requestAnimationFrame(fitToViewport));
+
+/* =============== NUMBER GENERATOR WITH CONSTRAINTS =============== */
+/*
+  Build a pair (a,b) such that:
+  -  RANGE_MIN ≤ a,b ≤ RANGE_MAX
+  -  a,b are composite (never prime)
+  -  gcd(a,b) > 1, varied (not just 2)
+  -  at least one of a or b is a multiple of 3 or 5 (variety)
+*/
+function buildPair(min=10,max=400){
+  const gcdPoolMain = [3,3,4,4,5,5,6,6,8,9,10,12,12,14,15,18,20]; // variety, no 2
+  const gcdPoolPow2 = [4,8,16]; // occasional power-of-two HCF
+  const multipliers = [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,18,20,21,22,24,25];
+
+  for(let tries=0; tries<1000; tries++){
+    // choose HCF with bias toward 3/4/5/6/8/9/10/12/14/15/18/20
+    const g = (Math.random()<0.18) ? pick(gcdPoolPow2) : pick(gcdPoolMain);
+
+    // choose coprime multipliers (so gcd(a,b) = g)
+    let m1 = pick(multipliers), m2 = pick(multipliers), guard=0;
+    while ((gcd(m1,m2)!==1 || m1===m2) && guard++<60) m2 = pick(multipliers);
+    if(gcd(m1,m2)!==1 || m1===m2) continue;
+
+    const a=g*m1, b=g*m2;
+    if(a<min || a>max || b<min || b>max || a===b) continue;
+
+    // ensure composite results (g>1 guarantees composite, but keep explicit)
+    if(!isComposite(a) || !isComposite(b)) continue;
+
+    // ensure we aren't stuck with only factor 2 everywhere: add variety
+    const has3or5 = (a%3===0 || b%3===0 || a%5===0 || b%5===0);
+    if(!has3or5) continue;
+
+    return {a,b};
+  }
+  // Safe fallback (meets constraints)
+  return {a: 84, b: 150};
+}
+
+/* =============== GAME FLOW =============== */
+function clearBoard(){
+  expr.innerHTML=''; [...venn.querySelectorAll('.token')].forEach(t=>t.remove());
+  [hcfInp,lcmInp].forEach(i=>i.value=''); feedback.textContent='';
+  checkBtn.disabled=true; nextBtn.disabled=true;
+}
+
+function newQ(){
+  clearBoard();
+  let {a,b}=buildPair(RANGE_MIN, RANGE_MAX);
+  // display numbers
+  expr.appendChild(make({val:a,grp:'A'}));
+  expr.append('  &  ');
+  expr.appendChild(make({val:b,grp:'B'}));
+  correctAns={ hcf:gcd(a,b), lcm:lcm(a,b) };
+}
+
+function validateInputs(){
+  const h = parseInt(hcfInp.value,10);
+  const l = parseInt(lcmInp.value,10);
+  const ok = Number.isInteger(h) && h>0 && Number.isInteger(l) && l>0;
+  checkBtn.disabled = !ok || !playing;
+}
+hcfInp.addEventListener('input', validateInputs);
+lcmInp.addEventListener('input', validateInputs);
+
+/* Check */
+checkBtn.addEventListener('click',()=>{
+  if(!playing) return;
+  const h=parseInt(hcfInp.value,10), l=parseInt(lcmInp.value,10);
+  if(h===correctAns.hcf && l===correctAns.lcm){
+    feedback.style.color= 'var(--good)';
+    feedback.textContent='✅ Correct!';
+    confetti({particleCount:130,spread:70,origin:{y:.65}});
+    scoreBox.textContent='Score '+(++score);
+    nextBtn.disabled=false; checkBtn.disabled=true;
+    // target mode auto-finish
+    if($('#modeSel').value==='target'){
+      const target=parseInt($('#targetInput').value,10)||10;
+      if(score>=target) finish('🎯 Target reached!');
+    }
+  }else{
+    feedback.style.color= 'var(--bad)';
+    feedback.textContent='❌ Try again.';
+    card.classList.add('bad'); setTimeout(()=>card.classList.remove('bad'),850);
+  }
+});
+
+/* Navigation */
+nextBtn.addEventListener('click',()=>{ nextBtn.disabled=true; newQ(); });
+skipBtn.addEventListener('click',()=> newQ());
+
+/* Keyboard: Enter = check, N = next, S = skip */
+document.addEventListener('keydown', e=>{
+  if(!playing) return;
+  if(e.key==='Enter' && !checkBtn.disabled){ e.preventDefault(); checkBtn.click(); }
+  if((e.key==='n' || e.key==='N') && !nextBtn.disabled){ e.preventDefault(); nextBtn.click(); }
+  if(e.key==='s' || e.key==='S'){ e.preventDefault(); skipBtn.click(); }
+});
+
+/* Timer */
+function updateTime(){
+  if(limit<0){ timeBox.textContent='Time '+fmtTime(secs); }
+  else{
+    const rem=limit-secs; timeBox.textContent='Time '+fmtTime(rem);
+    if(rem<=0) finish('⏰ Time up!');
+  }
+}
+function startTimer(){ secs=0; updateTime(); timerId=setInterval(()=>{ secs++; updateTime() },1000); }
+function stopTimer(){ clearInterval(timerId); timerId=null; }
+
+/* Finish */
+function finish(msg){
+  playing=false; stopTimer();
+  $('#dlgTitle').textContent=msg;
+  $('#setupOv').classList.add('show');
+  $('#panel').style.visibility='hidden';
+}
+
+/* =============== SETUP DIALOG =============== */
+const modeSel=$('#modeSel'), timeSel=$('#timeSel'), targetInput=$('#targetInput');
+modeSel.onchange=()=>{
+  const t=modeSel.value==='time';
+  $('#timeOpts').style.display=t?'block':'none';
+  $('#targetOpts').style.display=t?'none':'block';
+};
+$('#beginBtn').onclick=()=>{
+  // range
+  const min=parseInt($('#minVal').value,10)||10;
+  const max=parseInt($('#maxVal').value,10)||400;
+  RANGE_MIN=Math.max(10, Math.min(min,max-2));
+  RANGE_MAX=Math.max(RANGE_MIN+2, Math.min(max, 1000));
+
+  const targetMode = (modeSel.value==='target');
+  limit = targetMode ? -1 : parseInt(timeSel.value,10);
+  score=0; scoreBox.textContent='Score 0'; $('#panel').style.visibility='visible';
+  $('#setupOv').classList.remove('show');
+  playing=true; newQ(); startTimer();
+  validateInputs();
+};
+
+/* =============== INIT =============== */
+window.addEventListener('DOMContentLoaded', ()=>{
+  fitToViewport();
+});
+window.addEventListener('load', fitToViewport);
+</script>
+</body>
+</html>
